@@ -24,33 +24,33 @@ export default function AccountsPage() {
         load();
     }, [load]);
 
-    const syncAll = async () => {
+    const runSync = async (body) => {
         setSyncing(true);
         try {
             const res = await fetch('/api/plaid/sync-transactions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({}),
+                body: JSON.stringify(body),
             });
             const data = await res.json();
-            alert(`Synced ${data.synced} transactions, matched ${data.matched} receipts.`);
+            if (!res.ok) {
+                alert(`Sync failed: ${data.error}`);
+                return;
+            }
+            const failures = (data.errors || [])
+                .map((e) => `\n• ${e.institution_name || 'Bank'}: ${e.error}`)
+                .join('');
+            alert(
+                `Synced ${data.synced} transactions, matched ${data.matched} receipts.` +
+                    (failures ? `\n\nCould not sync:${failures}` : '')
+            );
         } finally {
             setSyncing(false);
         }
     };
 
-    const syncOne = async (itemId) => {
-        setSyncing(true);
-        try {
-            await fetch('/api/plaid/sync-transactions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ item_id: itemId }),
-            });
-        } finally {
-            setSyncing(false);
-        }
-    };
+    const syncAll = () => runSync({});
+    const syncOne = (itemId) => runSync({ item_id: itemId });
 
     const remove = async (id) => {
         if (!confirm('Remove this bank connection? Imported transactions will remain.')) return;
