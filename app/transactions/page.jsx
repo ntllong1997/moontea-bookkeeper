@@ -22,7 +22,9 @@ function exportToCsv(transactions) {
     const rows = transactions.map((t) => [
         t.date,
         t.merchant_name || '',
-        Math.abs(t.amount).toFixed(2),
+        // Bank-statement sign (money in +, money out −), as QuickBooks imports expect.
+        // Plaid stores the opposite sign.
+        (-t.amount).toFixed(2),
         t.custom_category || t.category?.[0] || '',
         t.is_recurring ? 'Yes' : 'No',
         t.matched_receipt_id ? 'Matched' : 'Unmatched',
@@ -189,7 +191,7 @@ export default function TransactionsPage() {
                         </button>
                     )}
                     <button
-                        onClick={() => exportToCsv(transactions)}
+                        onClick={() => exportToCsv(visibleTransactions)}
                         className="flex items-center gap-1 rounded-xl border px-3 py-2 text-sm text-gray-600 hover:bg-gray-100"
                     >
                         <Download size={14} />
