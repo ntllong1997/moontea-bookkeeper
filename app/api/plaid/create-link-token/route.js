@@ -3,9 +3,10 @@ import { plaidClient } from '@/lib/plaidClient';
 import { createClient } from '@supabase/supabase-js';
 import { CountryCode, Products } from 'plaid';
 
-// Body { item_id } (a plaid_items id) opens Link in update mode: the user signs
-// in to that bank again, and the connection keeps its access token and
-// transactions. With no body, Link connects a new bank.
+// Body { item_id } (a plaid_items id) opens Link in update mode for that bank:
+// the user signs in again if needed and can add or remove accounts, and the
+// connection keeps its access token and transactions. With no body, Link
+// connects a new bank.
 export async function POST(request) {
     try {
         const { item_id } = await request.json().catch(() => ({}));
@@ -30,6 +31,8 @@ export async function POST(request) {
                 .single();
             if (error) throw error;
             linkRequest.access_token = item.access_token;
+            // Banks with their own (OAuth) account picker always show it.
+            linkRequest.update = { account_selection_enabled: true };
         } else {
             linkRequest.products = [Products.Transactions];
             // Plaid's maximum. The default is 90 days, too little for a tax

@@ -134,12 +134,11 @@ export default function AccountsPage() {
                                     )}
                                 </div>
                                 <div className="flex gap-2">
-                                    {acc.login_required && (
-                                        <PlaidLinkButton
-                                            itemId={acc.id}
-                                            onSuccess={() => syncOne(acc.id).then(load)}
-                                        />
-                                    )}
+                                    <PlaidLinkButton
+                                        itemId={acc.id}
+                                        urgent={acc.login_required}
+                                        onSuccess={() => syncOne(acc.id).then(load)}
+                                    />
                                     <button
                                         onClick={() => syncOne(acc.id)}
                                         disabled={syncing}
