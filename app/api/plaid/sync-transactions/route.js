@@ -3,7 +3,7 @@ import { plaidClient } from '@/lib/plaidClient';
 import { createClient } from '@supabase/supabase-js';
 import { autoMatchReceipts } from '@/lib/bookkeeperDb';
 import { categorizeTransaction } from '@/lib/categorize';
-import { editsToCarryOver } from '@/lib/plaidSync';
+import { editsToCarryOver, pullTransactionUpdates, userMerchantName } from '@/lib/plaidSync';
 
 export async function POST(request) {
     try {
@@ -31,7 +31,9 @@ export async function POST(request) {
                 // One bank needing a re-login shouldn't stop the others from syncing.
                 errors.push({
                     institution_name: item.institution_name,
-                    error: error.response?.data?.error_message || error.message,
+                    error: error.response?.data?.error_code === 'ITEM_LOGIN_REQUIRED'
+                        ? 'The bank needs you to sign in again. Use Reconnect next to it.'
+                        : error.response?.data?.error_message || error.message,
                 });
             }
         }
@@ -49,24 +51,14 @@ export async function POST(request) {
 }
 
 async function syncItem(supabase, item) {
-    let cursor = item.cursor || undefined;
-    let hasMore = true;
-    const added = [];
-    const modified = [];
-    const removed = [];
+    const { added, modified, removed, accounts, cursor } = await pullTransactionUpdates(
+        plaidClient,
+        item.access_token,
+        item.cursor || undefined
+    );
 
-    while (hasMore) {
-        const syncResp = await plaidClient.transactionsSync({
-            access_token: item.access_token,
-            cursor,
-        });
-        const { data } = syncResp;
-        added.push(...data.added);
-        modified.push(...data.modified);
-        removed.push(...data.removed);
-        cursor = data.next_cursor;
-        hasMore = data.has_more;
-    }
+    // Plaid can update a transaction the user already renamed; keep the rename.
+    const renames = await renamedMerchants(supabase, modified.map((t) => t.transaction_id));
 
     const toUpsert = [...added, ...modified].map((t) => ({
         plaid_transaction_id: t.transaction_id,
@@ -75,7 +67,7 @@ async function syncItem(supabase, item) {
         amount: t.amount,
         date: t.date,
         raw_name: t.name,
-        merchant_name: t.name || t.merchant_name,
+        merchant_name: renames.get(t.transaction_id) || t.name || t.merchant_name,
         category: t.personal_finance_category
             ? [t.personal_finance_category.primary, t.personal_finance_category.detailed].filter(Boolean)
             : (t.category || []),
@@ -101,9 +93,8 @@ async function syncItem(supabase, item) {
         if (deleteError) throw deleteError;
     }
 
-    // Upsert accounts for this item
-    const accountsResp = await plaidClient.accountsGet({ access_token: item.access_token });
-    const accountsToUpsert = accountsResp.data.accounts.map((a) => ({
+    // The accounts these transactions belong to, as listed in the sync response.
+    const accountsToUpsert = accounts.map((a) => ({
         account_id: a.account_id,
         plaid_item_id: item.id,
         name: a.name,
@@ -131,6 +122,25 @@ async function syncItem(supabase, item) {
     await detectRecurring(supabase, item.id);
 
     return toUpsert.length;
+}
+
+// plaid_transaction_id → the user's name for that merchant, for the given
+// transactions that were renamed in the app.
+async function renamedMerchants(supabase, plaidTransactionIds) {
+    const renames = new Map();
+    // Chunked to keep the request URL short.
+    for (let i = 0; i < plaidTransactionIds.length; i += 200) {
+        const { data: rows, error } = await supabase
+            .from('bank_transactions')
+            .select('plaid_transaction_id, merchant_name, raw_name')
+            .in('plaid_transaction_id', plaidTransactionIds.slice(i, i + 200));
+        if (error) throw error;
+        for (const row of rows) {
+            const name = userMerchantName(row);
+            if (name) renames.set(row.plaid_transaction_id, name);
+        }
+    }
+    return renames;
 }
 
 // See lib/plaidSync.js: copy the user's edits (and receipt link) from each
