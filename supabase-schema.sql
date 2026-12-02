@@ -83,13 +83,12 @@ CREATE INDEX idx_revenue_entries_date         ON revenue_entries(date);
 -- 8. Supabase Storage: create a bucket named "receipts"
 -- Do this in the Supabase Dashboard > Storage > New Bucket
 -- Name: receipts
--- Public: true (so Claude vision API can fetch the image URL)
+-- Public: true (the app links to receipt images by their public URL)
 
--- 9. Personal/Business mode + receipt scan PDF
+-- 9. Personal/Business mode
 ALTER TABLE bank_transactions ADD COLUMN is_personal boolean DEFAULT false;
 ALTER TABLE receipts          ADD COLUMN is_personal boolean DEFAULT false;
 ALTER TABLE revenue_entries   ADD COLUMN is_personal boolean DEFAULT false;
-ALTER TABLE receipts          ADD COLUMN scan_pdf_url text;
 
 CREATE INDEX idx_bank_transactions_is_personal ON bank_transactions(is_personal);
 
