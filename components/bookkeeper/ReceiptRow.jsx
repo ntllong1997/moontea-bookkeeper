@@ -1,8 +1,10 @@
 'use client';
 import { Eye, Link2, XCircle, FileText, User } from 'lucide-react';
+import { formatReceiptDate } from '@/lib/dates';
 
 const statusConfig = {
     pending: { label: 'Pending', color: 'bg-gray-100 text-gray-500' },
+    skipped: { label: 'Not scanned', color: 'bg-gray-100 text-gray-500' },
     processing: { label: 'Processing', color: 'bg-blue-100 text-blue-600' },
     processed: { label: 'Processed', color: 'bg-green-100 text-green-700' },
     failed: { label: 'Failed', color: 'bg-red-100 text-red-600' },
@@ -44,11 +46,7 @@ export default function ReceiptRow({ receipt, onView, onMatch, onDismiss, onPers
                         ? `$${Number(receipt.total_amount).toFixed(2)}`
                         : '—'}{' '}
                     ·{' '}
-                    {receipt.receipt_datetime
-                        ? new Date(
-                              receipt.receipt_datetime
-                          ).toLocaleDateString()
-                        : 'No date'}
+                    {formatReceiptDate(receipt.receipt_datetime) || 'No date'}
                 </p>
                 <div className="mt-1 flex gap-2">
                     <span
@@ -98,8 +96,7 @@ export default function ReceiptRow({ receipt, onView, onMatch, onDismiss, onPers
                 >
                     <User size={16} />
                 </button>
-                {receipt.match_status === 'unmatched' &&
-                    receipt.ai_status === 'processed' && (
+                {receipt.match_status === 'unmatched' && (
                         <>
                             <button
                                 onClick={() => onMatch?.(receipt)}

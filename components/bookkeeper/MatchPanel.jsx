@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { X, Link2 } from 'lucide-react';
+import { formatReceiptDate } from '@/lib/dates';
 
 export default function MatchPanel({ receipt, onClose, onMatched }) {
     const [transactions, setTransactions] = useState([]);
@@ -67,11 +68,7 @@ export default function MatchPanel({ receipt, onClose, onMatched }) {
                     <p className="font-medium">{receipt.location || 'Unknown'}</p>
                     <p className="text-gray-500">
                         ${Number(receipt.total_amount || 0).toFixed(2)} ·{' '}
-                        {receipt.receipt_datetime
-                            ? new Date(
-                                  receipt.receipt_datetime
-                              ).toLocaleDateString()
-                            : '—'}
+                        {formatReceiptDate(receipt.receipt_datetime) || '—'}
                     </p>
                 </div>
 
