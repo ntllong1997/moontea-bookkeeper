@@ -16,6 +16,12 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+Run the unit tests (Node's built-in test runner, `lib/**/*.test.js`):
+
+```bash
+npm test
+```
+
 ## Authentication
 
 This is a personal app — every page and API route requires a signed-in Supabase user (enforced by `proxy.js`). There is no public sign-up flow. To create your login:
