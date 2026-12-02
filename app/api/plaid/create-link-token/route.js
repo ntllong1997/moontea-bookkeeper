@@ -32,6 +32,9 @@ export async function POST(request) {
             linkRequest.access_token = item.access_token;
         } else {
             linkRequest.products = [Products.Transactions];
+            // Plaid's maximum. The default is 90 days, too little for a tax
+            // year, and it can't be raised once the bank is connected.
+            linkRequest.transactions = { days_requested: 730 };
         }
 
         const response = await plaidClient.linkTokenCreate(linkRequest);
