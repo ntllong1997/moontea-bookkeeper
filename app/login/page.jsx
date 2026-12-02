@@ -2,6 +2,7 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { safeNextPath } from '@/lib/safeNextPath';
 
 function LoginForm() {
     const router = useRouter();
@@ -28,7 +29,7 @@ function LoginForm() {
             return;
         }
 
-        router.push(searchParams.get('next') || '/');
+        router.push(safeNextPath(searchParams.get('next')));
         router.refresh();
     };
 
