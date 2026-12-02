@@ -1,20 +1,49 @@
 import { NextResponse } from 'next/server';
 import { plaidClient } from '@/lib/plaidClient';
+import { createClient } from '@supabase/supabase-js';
 import { CountryCode, Products } from 'plaid';
 
-export async function POST() {
+// Body { item_id } (a plaid_items id) opens Link in update mode: the user signs
+// in to that bank again, and the connection keeps its access token and
+// transactions. With no body, Link connects a new bank.
+export async function POST(request) {
     try {
-        const response = await plaidClient.linkTokenCreate({
+        const { item_id } = await request.json().catch(() => ({}));
+
+        const linkRequest = {
             user: { client_user_id: 'moontea-owner' },
             client_name: 'Moon Tea Bookkeeper',
-            products: [Products.Transactions],
             country_codes: [CountryCode.Us],
             language: 'en',
-        });
+        };
+
+        if (item_id) {
+            const supabase = createClient(
+                process.env.NEXT_PUBLIC_SUPABASE_URL,
+                process.env.SUPABASE_SERVICE_ROLE_KEY ||
+                    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+            );
+            const { data: item, error } = await supabase
+                .from('plaid_items')
+                .select('access_token')
+                .eq('id', item_id)
+                .single();
+            if (error) throw error;
+            linkRequest.access_token = item.access_token;
+        } else {
+            linkRequest.products = [Products.Transactions];
+        }
+
+        const response = await plaidClient.linkTokenCreate(linkRequest);
         return NextResponse.json({ link_token: response.data.link_token });
     } catch (error) {
         return NextResponse.json(
-            { error: error.message || 'Failed to create link token.' },
+            {
+                error:
+                    error.response?.data?.error_message ||
+                    error.message ||
+                    'Failed to create link token.',
+            },
             { status: 500 }
         );
     }

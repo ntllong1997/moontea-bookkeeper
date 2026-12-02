@@ -1,15 +1,23 @@
 'use client';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { usePlaidLink } from 'react-plaid-link';
-import { Plus, Loader } from 'lucide-react';
+import { Plus, Loader, KeyRound } from 'lucide-react';
 
-export default function PlaidLinkButton({ onSuccess }) {
+// Without itemId: connects a new bank. With itemId (a plaid_items id): Link's
+// update mode, where the user signs in to that bank again.
+export default function PlaidLinkButton({ itemId, onSuccess }) {
     const [token, setToken] = useState(null);
     const [loading, setLoading] = useState(false);
 
     const { open, ready } = usePlaidLink({
         token,
         onSuccess: async (publicToken, metadata) => {
+            setToken(null);
+            // Update mode keeps the existing access token: nothing to exchange.
+            if (itemId) {
+                onSuccess?.();
+                return;
+            }
             setLoading(true);
             try {
                 const res = await fetch('/api/plaid/exchange-token', {
@@ -21,42 +29,66 @@ export default function PlaidLinkButton({ onSuccess }) {
                         institution_name: metadata.institution?.name,
                     }),
                 });
-                if (res.ok) {
-                    onSuccess?.();
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    alert(`Could not save the bank connection: ${data.error || res.statusText}`);
+                    return;
                 }
+                onSuccess?.();
             } finally {
                 setLoading(false);
-                setToken(null);
             }
         },
         onExit: () => setToken(null),
     });
 
-    const handleClick = useCallback(async () => {
+    // Open Link as soon as it has loaded the new token, so one click is enough.
+    useEffect(() => {
+        if (token && ready) open();
+    }, [token, ready, open]);
+
+    const start = useCallback(async () => {
         setLoading(true);
         try {
             const res = await fetch('/api/plaid/create-link-token', {
                 method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(itemId ? { item_id: itemId } : {}),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.link_token) {
+                alert(`Could not open Plaid: ${data.error || res.statusText}`);
+                return;
+            }
             setToken(data.link_token);
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [itemId]);
 
-    // Once token is set, open Plaid Link
-    const handleOpen = useCallback(() => {
-        if (token && ready) open();
-    }, [token, ready, open]);
+    const busy = loading || Boolean(token);
+
+    if (itemId) {
+        return (
+            <button
+                onClick={start}
+                disabled={busy}
+                className="flex items-center gap-1 rounded-xl border border-amber-200 px-3 py-2 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                title="Sign in to this bank again"
+            >
+                {busy ? <Loader size={14} className="animate-spin" /> : <KeyRound size={14} />}
+                Reconnect
+            </button>
+        );
+    }
 
     return (
         <button
-            onClick={token ? handleOpen : handleClick}
-            disabled={loading}
+            onClick={start}
+            disabled={busy}
             className="flex items-center gap-2 rounded-2xl bg-black px-5 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-80 disabled:opacity-50"
         >
-            {loading ? (
+            {busy ? (
                 <Loader size={16} className="animate-spin" />
             ) : (
                 <Plus size={16} />

@@ -44,6 +44,7 @@ export default function AccountsPage() {
                 `Synced ${data.synced} transactions, matched ${data.matched} receipts.` +
                     (failures ? `\n\nCould not sync:${failures}` : '')
             );
+            if (failures) load(); // refresh which banks need signing in again
         } finally {
             setSyncing(false);
         }
@@ -126,8 +127,19 @@ export default function AccountsPage() {
                                             acc.created_at
                                         ).toLocaleDateString()}
                                     </p>
+                                    {acc.login_required && (
+                                        <p className="text-xs font-medium text-amber-600">
+                                            Sign-in needed: new transactions aren&apos;t syncing
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="flex gap-2">
+                                    {acc.login_required && (
+                                        <PlaidLinkButton
+                                            itemId={acc.id}
+                                            onSuccess={() => syncOne(acc.id).then(load)}
+                                        />
+                                    )}
                                     <button
                                         onClick={() => syncOne(acc.id)}
                                         disabled={syncing}
