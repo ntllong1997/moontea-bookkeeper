@@ -9,6 +9,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 
 export default function BookkeeperPage() {
     const [summary, setSummary] = useState(null);
+    const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const { mode } = useMode();
 
@@ -17,7 +18,8 @@ export default function BookkeeperPage() {
         try {
             const res = await fetch(`/api/bookkeeper/summary?mode=${mode}`);
             const data = await res.json();
-            setSummary(data);
+            setSummary(res.ok ? data : null);
+            setError(res.ok ? '' : data.error || 'Could not load the summary.');
         } finally {
             setLoading(false);
         }
@@ -68,11 +70,22 @@ export default function BookkeeperPage() {
                     </div>
                 </div>
 
+                {error && (
+                    <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">
+                        {error}
+                    </p>
+                )}
+
                 {/* P&L Cards */}
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                     <StatCard
                         label="Revenue (Month)"
                         value={fmt(summary?.total_revenue_month)}
+                        sub={
+                            summary
+                                ? `Bank ${fmt(summary.revenue_bank_month)} · Manual ${fmt(summary.revenue_entries_month)}`
+                                : undefined
+                        }
                         color="green"
                         icon="💰"
                     />
