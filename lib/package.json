@@ -1,0 +1,4 @@
+{
+  "//": "Marks lib/ as ES modules so `node --test` can run lib/**/*.test.js directly (same setup as the themoontea repo).",
+  "type": "module"
+}
