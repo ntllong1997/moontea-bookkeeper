@@ -118,6 +118,10 @@ export default function TransactionRow({
                         onBlur={() => setEditingCat(false)}
                     >
                         <option value="">— Category —</option>
+                        {transaction.custom_category &&
+                            !EXPENSE_CATEGORIES.includes(transaction.custom_category) && (
+                                <option value={transaction.custom_category}>{transaction.custom_category}</option>
+                            )}
                         {EXPENSE_CATEGORIES.map((c) => (
                             <option key={c} value={c}>{c}</option>
                         ))}
