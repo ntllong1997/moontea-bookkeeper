@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { ArrowLeft, Plus, User } from 'lucide-react';
 import ModeToggle from '@/components/bookkeeper/ModeToggle';
 import { useMode } from '@/components/bookkeeper/ModeProvider';
+import { localToday } from '@/lib/dates';
 
 export default function RevenuePage() {
     const [entries, setEntries] = useState([]);
     const [loading, setLoading] = useState(true);
     const [form, setForm] = useState({
         amount: '',
-        date: new Date().toISOString().split('T')[0],
+        date: localToday(),
         description: '',
         source: '',
         is_personal: false,
@@ -48,7 +49,7 @@ export default function RevenuePage() {
             if (res.ok) {
                 setForm({
                     amount: '',
-                    date: new Date().toISOString().split('T')[0],
+                    date: localToday(),
                     description: '',
                     source: '',
                     is_personal: false,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { summarizeMonth } from '@/lib/summary';
 
 export async function GET(request) {
     try {
@@ -30,8 +31,7 @@ export async function GET(request) {
         let unmatchedRxQuery = supabase
             .from('receipts')
             .select('id', { count: 'exact', head: true })
-            .eq('match_status', 'unmatched')
-            .eq('ai_status', 'processed');
+            .eq('match_status', 'unmatched');
         let pendingQuery = supabase
             .from('bank_transactions')
             .select('id', { count: 'exact', head: true })
@@ -49,36 +49,18 @@ export async function GET(request) {
             revenueQuery = revenueQuery.eq('is_personal', false);
         }
 
-        const [txResult, unmatchedTxResult, unmatchedRxResult, pendingResult, revenueResult] =
+        const results =
             await Promise.all([txQuery, unmatchedTxQuery, unmatchedRxQuery, pendingQuery, revenueQuery]);
-
-        const totalExpenses = (txResult.data || []).reduce(
-            (sum, t) => sum + Math.abs(t.amount),
-            0
-        );
-
-        const categoryBreakdown = {};
-        for (const t of txResult.data || []) {
-            const cat = t.custom_category || 'Uncategorized';
-            categoryBreakdown[cat] = (categoryBreakdown[cat] || 0) + Math.abs(t.amount);
-        }
-        const topCategories = Object.entries(categoryBreakdown)
-            .map(([category, total]) => ({ category, total }))
-            .sort((a, b) => b.total - a.total)
-            .slice(0, 5);
-
-        const totalRevenue = (revenueResult.data || []).reduce(
-            (sum, r) => sum + r.amount,
-            0
-        );
+        // A failed query must not show up as $0.00 on the dashboard.
+        const failed = results.find((r) => r.error);
+        if (failed) throw failed.error;
+        const [txResult, unmatchedTxResult, unmatchedRxResult, pendingResult, revenueResult] = results;
 
         return NextResponse.json({
-            total_expenses_month: totalExpenses,
-            total_revenue_month: totalRevenue,
+            ...summarizeMonth(txResult.data, revenueResult.data),
             unmatched_transactions: unmatchedTxResult.count || 0,
             unmatched_receipts: unmatchedRxResult.count || 0,
             pending_transactions: pendingResult.count || 0,
-            top_categories: topCategories,
         });
     } catch (error) {
         return NextResponse.json(

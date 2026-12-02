@@ -83,12 +83,34 @@ CREATE INDEX idx_revenue_entries_date         ON revenue_entries(date);
 -- 8. Supabase Storage: create a bucket named "receipts"
 -- Do this in the Supabase Dashboard > Storage > New Bucket
 -- Name: receipts
--- Public: true (so Claude vision API can fetch the image URL)
+-- Public: true (the app links to receipt images by their public URL)
 
--- 9. Personal/Business mode + receipt scan PDF
+-- 9. Personal/Business mode
 ALTER TABLE bank_transactions ADD COLUMN is_personal boolean DEFAULT false;
 ALTER TABLE receipts          ADD COLUMN is_personal boolean DEFAULT false;
 ALTER TABLE revenue_entries   ADD COLUMN is_personal boolean DEFAULT false;
-ALTER TABLE receipts          ADD COLUMN scan_pdf_url text;
 
 CREATE INDEX idx_bank_transactions_is_personal ON bank_transactions(is_personal);
+
+-- 10. Account names/masks shown on transactions (filled in by each sync), and
+--     the bank's own transaction name, kept for categorizing even after the
+--     merchant is renamed in the app
+CREATE TABLE plaid_accounts (
+  account_id    text PRIMARY KEY,
+  plaid_item_id uuid REFERENCES plaid_items(id) ON DELETE CASCADE,
+  name          text,
+  mask          text,
+  type          text,
+  subtype       text
+);
+ALTER TABLE bank_transactions ADD COLUMN raw_name text;
+
+-- 11. Keep the data server-only. The API routes use the service-role key,
+--     which bypasses RLS; with RLS on and no policies, the public anon key
+--     (shipped to the browser) can't read anything, e.g. Plaid access tokens.
+ALTER TABLE plaid_items       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE plaid_accounts    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bank_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE receipts          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE receipt_items     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE revenue_entries   ENABLE ROW LEVEL SECURITY;

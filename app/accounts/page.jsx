@@ -24,37 +24,42 @@ export default function AccountsPage() {
         load();
     }, [load]);
 
-    const syncAll = async () => {
+    const runSync = async (body) => {
         setSyncing(true);
         try {
             const res = await fetch('/api/plaid/sync-transactions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({}),
+                body: JSON.stringify(body),
             });
             const data = await res.json();
-            alert(`Synced ${data.synced} transactions, matched ${data.matched} receipts.`);
+            if (!res.ok) {
+                alert(`Sync failed: ${data.error}`);
+                return;
+            }
+            const failures = (data.errors || [])
+                .map((e) => `\n• ${e.institution_name || 'Bank'}: ${e.error}`)
+                .join('');
+            alert(
+                `Synced ${data.synced} transactions, matched ${data.matched} receipts.` +
+                    (failures ? `\n\nCould not sync:${failures}` : '')
+            );
+            if (failures) load(); // refresh which banks need signing in again
         } finally {
             setSyncing(false);
         }
     };
 
-    const syncOne = async (itemId) => {
-        setSyncing(true);
-        try {
-            await fetch('/api/plaid/sync-transactions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ item_id: itemId }),
-            });
-        } finally {
-            setSyncing(false);
-        }
-    };
+    const syncAll = () => runSync({});
+    const syncOne = (itemId) => runSync({ item_id: itemId });
 
     const remove = async (id) => {
-        if (!confirm('Remove this bank connection? Imported transactions will remain.')) return;
-        await fetch(`/api/plaid/accounts/${id}`, { method: 'DELETE' });
+        if (!confirm('Remove this bank connection? All transactions imported from it will be deleted too.')) return;
+        const res = await fetch(`/api/plaid/accounts/${id}`, { method: 'DELETE' });
+        if (!res.ok) {
+            const data = await res.json();
+            alert(`Could not remove: ${data.error}`);
+        }
         load();
     };
 
@@ -122,8 +127,19 @@ export default function AccountsPage() {
                                             acc.created_at
                                         ).toLocaleDateString()}
                                     </p>
+                                    {acc.login_required && (
+                                        <p className="text-xs font-medium text-amber-600">
+                                            Sign-in needed: new transactions aren&apos;t syncing
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="flex gap-2">
+                                    {acc.login_required && (
+                                        <PlaidLinkButton
+                                            itemId={acc.id}
+                                            onSuccess={() => syncOne(acc.id).then(load)}
+                                        />
+                                    )}
                                     <button
                                         onClick={() => syncOne(acc.id)}
                                         disabled={syncing}

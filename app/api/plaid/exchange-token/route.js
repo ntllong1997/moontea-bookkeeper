@@ -40,7 +40,12 @@ export async function POST(request) {
         return NextResponse.json({ success: true, institution_name });
     } catch (error) {
         return NextResponse.json(
-            { error: error.message || 'Token exchange failed.' },
+            {
+                error:
+                    error.response?.data?.error_message ||
+                    error.message ||
+                    'Token exchange failed.',
+            },
             { status: 500 }
         );
     }

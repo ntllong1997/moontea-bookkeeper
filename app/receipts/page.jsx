@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, FileText } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import ReceiptUploadZone from '@/components/bookkeeper/ReceiptUploadZone';
 import ReceiptRow from '@/components/bookkeeper/ReceiptRow';
 import MatchPanel from '@/components/bookkeeper/MatchPanel';
 import ModeToggle from '@/components/bookkeeper/ModeToggle';
 import { useMode } from '@/components/bookkeeper/ModeProvider';
+import { formatReceiptDate } from '@/lib/dates';
 
 export default function ReceiptsPage() {
     const [receipts, setReceipts] = useState([]);
@@ -122,22 +123,8 @@ export default function ReceiptsPage() {
                         <div className="mt-4 space-y-1 text-sm text-gray-700">
                             <p><strong>Merchant:</strong> {viewTarget.location || '—'}</p>
                             <p><strong>Total:</strong> ${Number(viewTarget.total_amount || 0).toFixed(2)}</p>
-                            <p><strong>Date:</strong> {viewTarget.receipt_datetime ? new Date(viewTarget.receipt_datetime).toLocaleString() : '—'}</p>
+                            <p><strong>Date:</strong> {formatReceiptDate(viewTarget.receipt_datetime, { withTime: true }) || '—'}</p>
                             <p><strong>Payment:</strong> {viewTarget.payment_method_type || '—'} {viewTarget.payment_method_last4 ? `····${viewTarget.payment_method_last4}` : ''}</p>
-                            {viewTarget.scan_pdf_url && (
-                                <p>
-                                    <a
-                                        href={viewTarget.scan_pdf_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="inline-flex items-center gap-1 text-blue-600 hover:underline"
-                                    >
-                                        <FileText size={14} />
-                                        View scanned PDF
-                                    </a>
-                                </p>
-                            )}
                         </div>
                         {viewTarget.receipt_items?.length > 0 && (
                             <table className="mt-4 w-full text-xs">

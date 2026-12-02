@@ -1,6 +1,9 @@
 'use client';
-import { Eye, Link2, XCircle, FileText, User } from 'lucide-react';
+import { Eye, Link2, XCircle, User } from 'lucide-react';
+import { formatReceiptDate } from '@/lib/dates';
 
+// Results of the old AI receipt scanner. Receipts uploaded since are stored
+// as 'skipped' and get no badge.
 const statusConfig = {
     pending: { label: 'Pending', color: 'bg-gray-100 text-gray-500' },
     processing: { label: 'Processing', color: 'bg-blue-100 text-blue-600' },
@@ -22,7 +25,7 @@ const matchConfig = {
 };
 
 export default function ReceiptRow({ receipt, onView, onMatch, onDismiss, onPersonalToggle }) {
-    const ocr = statusConfig[receipt.ai_status] || statusConfig.pending;
+    const ocr = statusConfig[receipt.ai_status];
     const match =
         matchConfig[receipt.match_status] || matchConfig.unmatched;
 
@@ -44,18 +47,16 @@ export default function ReceiptRow({ receipt, onView, onMatch, onDismiss, onPers
                         ? `$${Number(receipt.total_amount).toFixed(2)}`
                         : '—'}{' '}
                     ·{' '}
-                    {receipt.receipt_datetime
-                        ? new Date(
-                              receipt.receipt_datetime
-                          ).toLocaleDateString()
-                        : 'No date'}
+                    {formatReceiptDate(receipt.receipt_datetime) || 'No date'}
                 </p>
                 <div className="mt-1 flex gap-2">
-                    <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${ocr.color}`}
-                    >
-                        {ocr.label}
-                    </span>
+                    {ocr && (
+                        <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${ocr.color}`}
+                        >
+                            {ocr.label}
+                        </span>
+                    )}
                     <span
                         className={`rounded-full px-2 py-0.5 text-xs font-medium ${match.color}`}
                     >
@@ -76,17 +77,6 @@ export default function ReceiptRow({ receipt, onView, onMatch, onDismiss, onPers
                 >
                     <Eye size={16} />
                 </button>
-                {receipt.scan_pdf_url && (
-                    <a
-                        href={receipt.scan_pdf_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-xl border p-2 text-gray-500 hover:bg-gray-50"
-                        title="View scan (PDF)"
-                    >
-                        <FileText size={16} />
-                    </a>
-                )}
                 <button
                     onClick={() => onPersonalToggle?.(receipt.id, !receipt.is_personal)}
                     title={receipt.is_personal ? 'Marked personal — click to mark business' : 'Mark as personal'}
@@ -98,8 +88,7 @@ export default function ReceiptRow({ receipt, onView, onMatch, onDismiss, onPers
                 >
                     <User size={16} />
                 </button>
-                {receipt.match_status === 'unmatched' &&
-                    receipt.ai_status === 'processed' && (
+                {receipt.match_status === 'unmatched' && (
                         <>
                             <button
                                 onClick={() => onMatch?.(receipt)}

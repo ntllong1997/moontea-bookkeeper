@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { plaidClient } from '@/lib/plaidClient';
 import { createClient } from '@supabase/supabase-js';
 import { autoMatchReceipts } from '@/lib/bookkeeperDb';
+import { categorizeTransaction } from '@/lib/categorize';
+import { editsToCarryOver, pullTransactionUpdates, userMerchantName } from '@/lib/plaidSync';
 
 export async function POST(request) {
     try {
@@ -20,92 +22,212 @@ export async function POST(request) {
         if (itemsError) throw itemsError;
 
         let totalSynced = 0;
+        const errors = [];
 
         for (const item of items || []) {
-            let cursor = item.cursor || undefined;
-            let hasMore = true;
-            const added = [];
-            const modified = [];
-            const removed = [];
-
-            while (hasMore) {
-                const syncResp = await plaidClient.transactionsSync({
-                    access_token: item.access_token,
-                    cursor,
+            try {
+                totalSynced += await syncItem(supabase, item);
+            } catch (error) {
+                // One bank needing a re-login shouldn't stop the others from syncing.
+                errors.push({
+                    institution_name: item.institution_name,
+                    error: error.response?.data?.error_code === 'ITEM_LOGIN_REQUIRED'
+                        ? 'The bank needs you to sign in again. Use Reconnect next to it.'
+                        : error.response?.data?.error_message || error.message,
                 });
-                const { data } = syncResp;
-                added.push(...data.added);
-                modified.push(...data.modified);
-                removed.push(...data.removed);
-                cursor = data.next_cursor;
-                hasMore = data.has_more;
             }
-
-            const toUpsert = [...added, ...modified].map((t) => ({
-                plaid_transaction_id: t.transaction_id,
-                plaid_item_id: item.id,
-                account_id: t.account_id,
-                amount: t.amount,
-                date: t.date,
-                merchant_name: t.name || t.merchant_name,
-                category: t.personal_finance_category
-                    ? [t.personal_finance_category.primary, t.personal_finance_category.detailed].filter(Boolean)
-                    : (t.category || []),
-                pending: t.pending,
-            }));
-
-            if (toUpsert.length > 0) {
-                const { error: upsertError } = await supabase
-                    .from('bank_transactions')
-                    .upsert(toUpsert, { onConflict: 'plaid_transaction_id' });
-                if (upsertError) throw upsertError;
-                totalSynced += toUpsert.length;
-            }
-
-            if (removed.length > 0) {
-                const ids = removed.map((r) => r.transaction_id);
-                await supabase
-                    .from('bank_transactions')
-                    .delete()
-                    .in('plaid_transaction_id', ids);
-            }
-
-            // Upsert accounts for this item
-            const accountsResp = await plaidClient.accountsGet({ access_token: item.access_token });
-            const accountsToUpsert = accountsResp.data.accounts.map((a) => ({
-                account_id: a.account_id,
-                plaid_item_id: item.id,
-                name: a.name,
-                mask: a.mask,
-                type: a.type,
-                subtype: a.subtype,
-            }));
-            if (accountsToUpsert.length > 0) {
-                const { error: accountsError } = await supabase
-                    .from('plaid_accounts')
-                    .upsert(accountsToUpsert, { onConflict: 'account_id' });
-                if (accountsError) throw accountsError;
-            }
-
-            // Update cursor
-            await supabase
-                .from('plaid_items')
-                .update({ cursor })
-                .eq('id', item.id);
-
-            // Detect recurring
-            await detectRecurring(supabase, item.id);
         }
 
+        await releaseOrphanedReceipts(supabase);
         const matched = await autoMatchReceipts(supabase);
 
-        return NextResponse.json({ synced: totalSynced, matched });
+        return NextResponse.json({ synced: totalSynced, matched, errors });
     } catch (error) {
         return NextResponse.json(
             { error: error.message || 'Sync failed.' },
             { status: 500 }
         );
     }
+}
+
+async function syncItem(supabase, item) {
+    const { added, modified, removed, accounts, cursor } = await pullTransactionUpdates(
+        plaidClient,
+        item.access_token,
+        item.cursor || undefined
+    );
+
+    // Plaid can update a transaction the user already renamed; keep the rename.
+    const renames = await renamedMerchants(supabase, modified.map((t) => t.transaction_id));
+
+    const toUpsert = [...added, ...modified].map((t) => ({
+        plaid_transaction_id: t.transaction_id,
+        plaid_item_id: item.id,
+        account_id: t.account_id,
+        amount: t.amount,
+        date: t.date,
+        raw_name: t.name,
+        merchant_name: renames.get(t.transaction_id) || t.name || t.merchant_name,
+        category: t.personal_finance_category
+            ? [t.personal_finance_category.primary, t.personal_finance_category.detailed].filter(Boolean)
+            : (t.category || []),
+        pending: t.pending,
+    }));
+
+    if (toUpsert.length > 0) {
+        const { error: upsertError } = await supabase
+            .from('bank_transactions')
+            .upsert(toUpsert, { onConflict: 'plaid_transaction_id' });
+        if (upsertError) throw upsertError;
+    }
+
+    // Must run before the removed (pending) rows are deleted below.
+    await carryOverPendingEdits(supabase, added);
+
+    if (removed.length > 0) {
+        const ids = removed.map((r) => r.transaction_id);
+        const { error: deleteError } = await supabase
+            .from('bank_transactions')
+            .delete()
+            .in('plaid_transaction_id', ids);
+        if (deleteError) throw deleteError;
+    }
+
+    // The accounts these transactions belong to, as listed in the sync response.
+    const accountsToUpsert = accounts.map((a) => ({
+        account_id: a.account_id,
+        plaid_item_id: item.id,
+        name: a.name,
+        mask: a.mask,
+        type: a.type,
+        subtype: a.subtype,
+    }));
+    if (accountsToUpsert.length > 0) {
+        const { error: accountsError } = await supabase
+            .from('plaid_accounts')
+            .upsert(accountsToUpsert, { onConflict: 'account_id' });
+        if (accountsError) throw accountsError;
+    }
+
+    // Update cursor
+    const { error: cursorError } = await supabase
+        .from('plaid_items')
+        .update({ cursor })
+        .eq('id', item.id);
+    if (cursorError) throw cursorError;
+
+    await categorizeUncategorized(supabase, item.id);
+
+    // Detect recurring
+    await detectRecurring(supabase, item.id);
+
+    return toUpsert.length;
+}
+
+// plaid_transaction_id → the user's name for that merchant, for the given
+// transactions that were renamed in the app.
+async function renamedMerchants(supabase, plaidTransactionIds) {
+    const renames = new Map();
+    // Chunked to keep the request URL short.
+    for (let i = 0; i < plaidTransactionIds.length; i += 200) {
+        const { data: rows, error } = await supabase
+            .from('bank_transactions')
+            .select('plaid_transaction_id, merchant_name, raw_name')
+            .in('plaid_transaction_id', plaidTransactionIds.slice(i, i + 200));
+        if (error) throw error;
+        for (const row of rows) {
+            const name = userMerchantName(row);
+            if (name) renames.set(row.plaid_transaction_id, name);
+        }
+    }
+    return renames;
+}
+
+// See lib/plaidSync.js: copy the user's edits (and receipt link) from each
+// pending row onto the posted transaction that replaces it.
+async function carryOverPendingEdits(supabase, added) {
+    const postedIdByPendingId = new Map(
+        added
+            .filter((t) => t.pending_transaction_id)
+            .map((t) => [t.pending_transaction_id, t.transaction_id])
+    );
+    if (postedIdByPendingId.size === 0) return;
+
+    const { data: pendingRows, error } = await supabase
+        .from('bank_transactions')
+        .select('*')
+        .in('plaid_transaction_id', [...postedIdByPendingId.keys()]);
+    if (error) throw error;
+
+    for (const row of pendingRows) {
+        const edits = editsToCarryOver(row);
+        if (Object.keys(edits).length === 0) continue;
+
+        const { data: posted, error: updateError } = await supabase
+            .from('bank_transactions')
+            .update(edits)
+            .eq('plaid_transaction_id', postedIdByPendingId.get(row.plaid_transaction_id))
+            .select('id')
+            .single();
+        if (updateError) throw updateError;
+
+        if (edits.matched_receipt_id) {
+            const { error: receiptError } = await supabase
+                .from('receipts')
+                .update({ matched_transaction_id: posted.id })
+                .eq('id', edits.matched_receipt_id);
+            if (receiptError) throw receiptError;
+        }
+    }
+}
+
+// Gives every transaction without a category one from lib/categorize.js: the
+// rows this sync just added, plus any older ones never categorized. A category
+// the user picked is never touched.
+async function categorizeUncategorized(supabase, plaidItemId) {
+    let lastId = null;
+    for (;;) {
+        let query = supabase
+            .from('bank_transactions')
+            .select('id, raw_name, merchant_name, amount')
+            .eq('plaid_item_id', plaidItemId)
+            .is('custom_category', null)
+            .order('id')
+            .limit(1000);
+        if (lastId) query = query.gt('id', lastId);
+        const { data: rows, error } = await query;
+        if (error) throw error;
+        if (rows.length === 0) return;
+        lastId = rows[rows.length - 1].id;
+
+        const idsByCategory = {};
+        for (const t of rows) {
+            const category = categorizeTransaction(t.raw_name || t.merchant_name, t.amount);
+            (idsByCategory[category] ||= []).push(t.id);
+        }
+        for (const [category, ids] of Object.entries(idsByCategory)) {
+            // Chunked to keep the request URL short.
+            for (let i = 0; i < ids.length; i += 200) {
+                const { error: updateError } = await supabase
+                    .from('bank_transactions')
+                    .update({ custom_category: category })
+                    .in('id', ids.slice(i, i + 200));
+                if (updateError) throw updateError;
+            }
+        }
+    }
+}
+
+// A receipt whose transaction was deleted (Plaid removed it, or the bank was
+// disconnected) is left "matched" to nothing. Put it back with the unmatched
+// receipts so it can be linked again.
+async function releaseOrphanedReceipts(supabase) {
+    const { error } = await supabase
+        .from('receipts')
+        .update({ match_status: 'unmatched', match_confidence: null })
+        .is('matched_transaction_id', null)
+        .in('match_status', ['auto_matched', 'manually_matched']);
+    if (error) throw error;
 }
 
 async function detectRecurring(supabase, plaidItemId) {
