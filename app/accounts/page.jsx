@@ -53,8 +53,12 @@ export default function AccountsPage() {
     const syncOne = (itemId) => runSync({ item_id: itemId });
 
     const remove = async (id) => {
-        if (!confirm('Remove this bank connection? Imported transactions will remain.')) return;
-        await fetch(`/api/plaid/accounts/${id}`, { method: 'DELETE' });
+        if (!confirm('Remove this bank connection? All transactions imported from it will be deleted too.')) return;
+        const res = await fetch(`/api/plaid/accounts/${id}`, { method: 'DELETE' });
+        if (!res.ok) {
+            const data = await res.json();
+            alert(`Could not remove: ${data.error}`);
+        }
         load();
     };
 
