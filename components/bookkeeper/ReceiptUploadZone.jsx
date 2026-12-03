@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { Upload, CheckCircle, XCircle, Loader } from 'lucide-react';
+import { uploadReceipt } from '@/lib/receiptUpload';
 
 export default function ReceiptUploadZone({ onUploaded }) {
     const [files, setFiles] = useState([]);
@@ -15,15 +16,7 @@ export default function ReceiptUploadZone({ onUploaded }) {
             ]);
 
             try {
-                const form = new FormData();
-                form.append('file', file);
-
-                const uploadRes = await fetch('/api/receipts/upload', {
-                    method: 'POST',
-                    body: form,
-                });
-                const uploadData = await uploadRes.json();
-                if (!uploadRes.ok) throw new Error(uploadData.error);
+                await uploadReceipt(file);
 
                 setFiles((prev) =>
                     prev.map((f) =>
@@ -61,7 +54,6 @@ export default function ReceiptUploadZone({ onUploaded }) {
             'image/heif': ['.heif'],
             'application/pdf': ['.pdf'],
         },
-        maxSize: 10 * 1024 * 1024,
     });
 
     const statusIcon = (status) => {
@@ -96,7 +88,7 @@ export default function ReceiptUploadZone({ onUploaded }) {
                         : 'Drag & drop receipts, or click to browse'}
                 </p>
                 <p className="mt-1 text-xs text-gray-400">
-                    JPG, PNG, PDF — up to 10 MB each
+                    Photos or PDFs — PDFs up to 4 MB each
                 </p>
             </div>
 

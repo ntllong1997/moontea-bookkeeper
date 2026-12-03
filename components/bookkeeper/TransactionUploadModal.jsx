@@ -2,6 +2,7 @@
 import { useState, useCallback } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { X, Upload, Loader, CheckCircle } from 'lucide-react';
+import { readJson, uploadReceipt } from '@/lib/receiptUpload';
 
 export default function TransactionUploadModal({ transaction, onClose, onUploaded }) {
     const [file, setFile] = useState(null);
@@ -25,7 +26,6 @@ export default function TransactionUploadModal({ transaction, onClose, onUploade
             'image/heif': ['.heif'],
             'application/pdf': ['.pdf'],
         },
-        maxSize: 10 * 1024 * 1024,
         maxFiles: 1,
     });
 
@@ -35,15 +35,11 @@ export default function TransactionUploadModal({ transaction, onClose, onUploade
         setError('');
 
         try {
-            const form = new FormData();
-            form.append('file', file);
-            if (merchant) form.append('location', merchant);
-            if (amount) form.append('total_amount', amount);
-            if (date) form.append('receipt_datetime', `${date}T00:00:00.000Z`);
-
-            const uploadRes = await fetch('/api/receipts/upload', { method: 'POST', body: form });
-            const uploadData = await uploadRes.json();
-            if (!uploadRes.ok) throw new Error(uploadData.error);
+            const uploadData = await uploadReceipt(file, {
+                location: merchant,
+                total_amount: amount,
+                receipt_datetime: date && `${date}T00:00:00.000Z`,
+            });
 
             setStatus('linking');
             const matchRes = await fetch('/api/receipts/match', {
@@ -56,8 +52,8 @@ export default function TransactionUploadModal({ transaction, onClose, onUploade
                 }),
             });
             if (!matchRes.ok) {
-                const matchData = await matchRes.json();
-                throw new Error(matchData.error);
+                const matchData = await readJson(matchRes);
+                throw new Error(matchData.error || `Linking failed (${matchRes.status}).`);
             }
 
             setStatus('done');
@@ -152,7 +148,7 @@ export default function TransactionUploadModal({ transaction, onClose, onUploade
                         <>
                             <Upload className="mx-auto mb-2 text-gray-400" size={24} />
                             <p className="text-sm text-gray-600">Drop receipt or click to browse</p>
-                            <p className="mt-1 text-xs text-gray-400">JPG, PNG, PDF — up to 10 MB</p>
+                            <p className="mt-1 text-xs text-gray-400">Photo or PDF — PDFs up to 4 MB</p>
                         </>
                     )}
                 </div>
