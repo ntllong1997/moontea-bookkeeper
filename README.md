@@ -22,6 +22,10 @@ Run the unit tests (Node's built-in test runner, `lib/**/*.test.js`):
 npm test
 ```
 
+## Walmart receipts extension
+
+`extensions/walmart-receipts/` is a Chrome extension that saves the receipt pictures of your Walmart in-store purchases from walmart.com, ready to upload on the Receipts page. See its [README](extensions/walmart-receipts/README.md) to install and use it.
+
 ## Authentication
 
 This is a personal app — every page and API route requires a signed-in Supabase user (enforced by `proxy.js`). There is no public sign-up flow. To create your login:

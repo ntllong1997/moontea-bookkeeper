@@ -1,0 +1,106 @@
+/* The "Walmart receipts" panel added by page.js. Everything is scoped to
+   #wr-panel so Walmart's styles and these don't affect each other. */
+
+#wr-panel {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 2147483000;
+    width: 320px;
+    max-width: calc(100vw - 32px);
+    box-sizing: border-box;
+    border: 1px solid #d0d5dd;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
+    color: #1d2939;
+    font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+#wr-panel [hidden] {
+    display: none !important;
+}
+
+#wr-panel .wr-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid #eaecf0;
+}
+
+#wr-panel .wr-body {
+    padding: 10px 12px 12px;
+}
+
+#wr-panel .wr-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: 14px;
+}
+
+#wr-panel select,
+#wr-panel button {
+    font: inherit;
+    color: inherit;
+    border: 1px solid #d0d5dd;
+    border-radius: 8px;
+    background: #fff;
+    padding: 4px 10px;
+    cursor: pointer;
+}
+
+#wr-panel input[type='checkbox'] {
+    margin: 0;
+}
+
+#wr-panel .wr-start {
+    background: #0071dc;
+    border-color: #0071dc;
+    color: #fff;
+    font-weight: 600;
+}
+
+#wr-panel .wr-min {
+    border: none;
+    padding: 0 6px;
+    font-size: 18px;
+    line-height: 1;
+}
+
+#wr-panel button:disabled,
+#wr-panel select:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+#wr-panel .wr-status {
+    margin: 0;
+    color: #475467;
+    font-size: 13px;
+}
+
+#wr-panel .wr-log {
+    max-height: 180px;
+    overflow-y: auto;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    word-break: break-word;
+}
+
+#wr-panel .wr-log:empty {
+    display: none;
+}
+
+#wr-panel .wr-log li {
+    padding: 2px 0;
+}
+
+#wr-panel .wr-log a {
+    color: #0071dc;
+    text-decoration: underline;
+}

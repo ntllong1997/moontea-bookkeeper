@@ -1,0 +1,22 @@
+{
+    "manifest_version": 3,
+    "name": "Receipt Saver for Walmart",
+    "version": "1.0.0",
+    "description": "Saves the receipt pictures of your Walmart in-store purchases from walmart.com Purchase history.",
+    "permissions": ["downloads", "storage"],
+    "background": {
+        "service_worker": "background.js"
+    },
+    "content_scripts": [
+        {
+            "matches": ["https://www.walmart.com/*"],
+            "js": ["walmart.js", "page.js"],
+            "css": ["panel.css"],
+            "world": "MAIN"
+        },
+        {
+            "matches": ["https://www.walmart.com/*"],
+            "js": ["relay.js"]
+        }
+    ]
+}
