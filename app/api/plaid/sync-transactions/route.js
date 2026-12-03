@@ -23,10 +23,15 @@ export async function POST(request) {
 
         let totalSynced = 0;
         const errors = [];
+        const importing = [];
 
         for (const item of items || []) {
             try {
-                totalSynced += await syncItem(supabase, item);
+                const { count, status } = await syncItem(supabase, item);
+                totalSynced += count;
+                if (status === 'NOT_READY' || status === 'INITIAL_UPDATE_COMPLETE') {
+                    importing.push(item.institution_name);
+                }
             } catch (error) {
                 // One bank needing a re-login shouldn't stop the others from syncing.
                 errors.push({
@@ -41,7 +46,7 @@ export async function POST(request) {
         await releaseOrphanedReceipts(supabase);
         const matched = await autoMatchReceipts(supabase);
 
-        return NextResponse.json({ synced: totalSynced, matched, errors });
+        return NextResponse.json({ synced: totalSynced, matched, errors, importing });
     } catch (error) {
         return NextResponse.json(
             { error: error.message || 'Sync failed.' },
@@ -51,7 +56,7 @@ export async function POST(request) {
 }
 
 async function syncItem(supabase, item) {
-    const { added, modified, removed, accounts, cursor } = await pullTransactionUpdates(
+    const { added, modified, removed, accounts, cursor, status } = await pullTransactionUpdates(
         plaidClient,
         item.access_token,
         item.cursor || undefined
@@ -109,10 +114,9 @@ async function syncItem(supabase, item) {
         if (accountsError) throw accountsError;
     }
 
-    // Update cursor
     const { error: cursorError } = await supabase
         .from('plaid_items')
-        .update({ cursor })
+        .update({ cursor, last_synced_at: new Date().toISOString() })
         .eq('id', item.id);
     if (cursorError) throw cursorError;
 
@@ -121,7 +125,7 @@ async function syncItem(supabase, item) {
     // Detect recurring
     await detectRecurring(supabase, item.id);
 
-    return toUpsert.length;
+    return { count: toUpsert.length, status };
 }
 
 // plaid_transaction_id → the user's name for that merchant, for the given

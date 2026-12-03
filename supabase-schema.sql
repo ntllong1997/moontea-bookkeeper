@@ -114,3 +114,16 @@ ALTER TABLE bank_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE receipts          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE receipt_items     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revenue_entries   ENABLE ROW LEVEL SECURITY;
+
+-- 12. Bank Accounts page: when each connection was last synced, and
+--     transactions per bank account. security_invoker keeps
+--     bank_transactions' RLS in force for whoever queries the view.
+ALTER TABLE plaid_items ADD COLUMN last_synced_at timestamptz;
+
+CREATE VIEW bank_account_activity WITH (security_invoker = true) AS
+SELECT plaid_item_id,
+       account_id,
+       count(*)  AS transactions,
+       max(date) AS newest_date
+FROM bank_transactions
+GROUP BY plaid_item_id, account_id;
