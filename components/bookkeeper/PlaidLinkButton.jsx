@@ -6,6 +6,7 @@ import { Plus, Loader, KeyRound } from 'lucide-react';
 // Without itemId: connects a new bank. With itemId (a plaid_items id): Link's
 // update mode, where the user signs in to that bank again and can choose which
 // of its accounts to sync. `urgent` highlights it when the bank needs a sign-in.
+// onSuccess gets the plaid_items id of the bank connected or reconnected.
 export default function PlaidLinkButton({ itemId, urgent = false, onSuccess }) {
     const [token, setToken] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -16,7 +17,7 @@ export default function PlaidLinkButton({ itemId, urgent = false, onSuccess }) {
             setToken(null);
             // Update mode keeps the existing access token: nothing to exchange.
             if (itemId) {
-                onSuccess?.();
+                onSuccess?.(itemId);
                 return;
             }
             setLoading(true);
@@ -30,12 +31,12 @@ export default function PlaidLinkButton({ itemId, urgent = false, onSuccess }) {
                         institution_name: metadata.institution?.name,
                     }),
                 });
+                const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
-                    const data = await res.json().catch(() => ({}));
                     alert(`Could not save the bank connection: ${data.error || res.statusText}`);
                     return;
                 }
-                onSuccess?.();
+                onSuccess?.(data.id);
             } finally {
                 setLoading(false);
             }
@@ -82,7 +83,7 @@ export default function PlaidLinkButton({ itemId, urgent = false, onSuccess }) {
                 title="Sign in again, or choose which accounts to sync"
             >
                 {busy ? <Loader size={14} className="animate-spin" /> : <KeyRound size={14} />}
-                Reconnect
+                <span className="hidden sm:inline">Reconnect</span>
             </button>
         );
     }

@@ -4,6 +4,29 @@ import Link from 'next/link';
 import { ArrowLeft, RefreshCw, Trash2, Building2 } from 'lucide-react';
 import PlaidLinkButton from '@/components/bookkeeper/PlaidLinkButton';
 
+// "Dec 3, 6:03 PM" for a timestamp; "Dec 2" for a YYYY-MM-DD date, which is
+// read as a local date (as UTC it would show the day before in Texas).
+const when = (ts) =>
+    ts ? new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+const day = (d) =>
+    new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+// Banks often end account names with the last 4 digits ("... - 1464",
+// "Signature・1506"); drop them there, they are shown on their own.
+const accountName = (a) =>
+    a.mask ? a.name?.replace(new RegExp(`[\\s\\-·・]*${a.mask}$`), '') || a.name : a.name;
+
+// What Plaid says about the connection (see lib/connectionStatus.js).
+function ConnectionStatus({ acc }) {
+    const [color, text] = {
+        login: ['text-amber-600', "Sign-in needed: new transactions aren't syncing. Use Reconnect."],
+        stale: ['text-amber-600', `No new data from the bank since ${when(acc.bank_updated_at)}. Try Reconnect.`],
+        error: ['text-red-600', `Plaid: ${acc.status_message || 'connection error'}`],
+        importing: ['text-gray-500', 'Plaid is still importing from the bank. Sync again in a few minutes.'],
+        ok: ['text-green-600', `Bank data as of ${when(acc.bank_updated_at)}`],
+    }[acc.status] || [];
+    return text ? <p className={`text-xs font-medium ${color}`}>{text}</p> : null;
+}
+
 export default function AccountsPage() {
     const [accounts, setAccounts] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -40,22 +63,34 @@ export default function AccountsPage() {
             const failures = (data.errors || [])
                 .map((e) => `\n• ${e.institution_name || 'Bank'}: ${e.error}`)
                 .join('');
+            const importing = (data.importing || []).join(', ');
             alert(
                 `Synced ${data.synced} transactions, matched ${data.matched} receipts.` +
+                    (importing
+                        ? `\n\nStill importing older history: ${importing}. Sync again in a few minutes for the rest.`
+                        : '') +
                     (failures ? `\n\nCould not sync:${failures}` : '')
             );
-            if (failures) load(); // refresh which banks need signing in again
         } finally {
             setSyncing(false);
         }
+        await load(); // new sync times, counts and statuses
     };
 
     const syncAll = () => runSync({});
     const syncOne = (itemId) => runSync({ item_id: itemId });
 
-    const remove = async (id) => {
-        if (!confirm('Remove this bank connection? All transactions imported from it will be deleted too.')) return;
-        const res = await fetch(`/api/plaid/accounts/${id}`, { method: 'DELETE' });
+    const remove = async (acc) => {
+        const count = (acc.transaction_count ?? 0).toLocaleString();
+        if (
+            !confirm(
+                `Remove ${acc.institution_name || 'this bank'}?\n\n` +
+                    `This deletes its ${count} transactions, with your categories, notes and receipt links on them.\n\n` +
+                    'To fix the connection or add accounts, cancel and use Reconnect instead.'
+            )
+        )
+            return;
+        const res = await fetch(`/api/plaid/accounts/${acc.id}`, { method: 'DELETE' });
         if (!res.ok) {
             const data = await res.json();
             alert(`Could not remove: ${data.error}`);
@@ -90,10 +125,10 @@ export default function AccountsPage() {
                 </div>
 
                 {/* Connect Button */}
-                <PlaidLinkButton onSuccess={load} />
+                <PlaidLinkButton onSuccess={(id) => (id ? syncOne(id) : load())} />
 
                 {/* Account List */}
-                {loading ? (
+                {loading && accounts.length === 0 ? (
                     <p className="py-8 text-center text-sm text-gray-400">
                         Loading…
                     </p>
@@ -112,54 +147,66 @@ export default function AccountsPage() {
                         {accounts.map((acc) => (
                             <li
                                 key={acc.id}
-                                className="flex items-center gap-4 rounded-2xl border bg-white p-4 shadow-sm"
+                                className="rounded-2xl border bg-white p-4 shadow-sm"
                             >
-                                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-2xl">
-                                    🏦
-                                </div>
-                                <div className="flex-1">
-                                    <p className="font-semibold text-gray-800">
-                                        {acc.institution_name || 'Bank'}
-                                    </p>
-                                    <p className="text-xs text-gray-400">
-                                        Connected{' '}
-                                        {new Date(
-                                            acc.created_at
-                                        ).toLocaleDateString()}
-                                    </p>
-                                    {acc.login_required && (
-                                        <p className="text-xs font-medium text-amber-600">
-                                            Sign-in needed: new transactions aren&apos;t syncing
+                                <div className="flex items-center gap-4">
+                                    <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-2xl sm:flex">
+                                        🏦
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-semibold text-gray-800">
+                                            {acc.institution_name || 'Bank'}
                                         </p>
-                                    )}
-                                </div>
-                                <div className="flex gap-2">
-                                    <PlaidLinkButton
-                                        itemId={acc.id}
-                                        urgent={acc.login_required}
-                                        onSuccess={() => syncOne(acc.id).then(load)}
-                                    />
-                                    <button
-                                        onClick={() => syncOne(acc.id)}
-                                        disabled={syncing}
-                                        className="rounded-xl border p-2 text-gray-500 hover:bg-gray-50 disabled:opacity-50"
-                                        title="Sync"
-                                    >
-                                        <RefreshCw
-                                            size={16}
-                                            className={
-                                                syncing ? 'animate-spin' : ''
-                                            }
+                                        <ConnectionStatus acc={acc} />
+                                        <p className="text-xs text-gray-400">
+                                            Last synced {when(acc.last_synced_at) || 'never'} · Connected{' '}
+                                            {new Date(acc.created_at).toLocaleDateString()}
+                                        </p>
+                                    </div>
+                                    <div className="flex shrink-0 gap-2">
+                                        <PlaidLinkButton
+                                            itemId={acc.id}
+                                            urgent={['login', 'stale', 'error'].includes(acc.status)}
+                                            onSuccess={syncOne}
                                         />
-                                    </button>
-                                    <button
-                                        onClick={() => remove(acc.id)}
-                                        className="rounded-xl border border-red-100 p-2 text-red-400 hover:bg-red-50"
-                                        title="Remove"
-                                    >
-                                        <Trash2 size={16} />
-                                    </button>
+                                        <button
+                                            onClick={() => syncOne(acc.id)}
+                                            disabled={syncing}
+                                            className="rounded-xl border p-2 text-gray-500 hover:bg-gray-50 disabled:opacity-50"
+                                            title="Sync"
+                                        >
+                                            <RefreshCw
+                                                size={16}
+                                                className={
+                                                    syncing ? 'animate-spin' : ''
+                                                }
+                                            />
+                                        </button>
+                                        <button
+                                            onClick={() => remove(acc)}
+                                            className="rounded-xl border border-red-100 p-2 text-red-400 hover:bg-red-50"
+                                            title="Remove"
+                                        >
+                                            <Trash2 size={16} />
+                                        </button>
+                                    </div>
                                 </div>
+                                {acc.accounts?.length > 0 && (
+                                    <ul className="mt-3 space-y-1 border-t pt-3 text-xs text-gray-500">
+                                        {acc.accounts.map((a) => (
+                                            <li key={a.account_id} className="flex flex-col sm:flex-row sm:justify-between sm:gap-3">
+                                                <span className="flex min-w-0 font-medium text-gray-600">
+                                                    <span className="truncate">{accountName(a)}</span>
+                                                    {a.mask && <span className="shrink-0">&nbsp;··{a.mask}</span>}
+                                                </span>
+                                                <span className="shrink-0">
+                                                    {a.transactions.toLocaleString()} transactions
+                                                    {a.newest_date ? ` · latest ${day(a.newest_date)}` : ''}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
                             </li>
                         ))}
                     </ul>
