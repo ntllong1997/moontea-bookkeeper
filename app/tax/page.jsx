@@ -2,9 +2,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ChevronRight, Receipt } from 'lucide-react';
-import { EXPENSE_CATEGORIES } from '@/lib/constants';
 import { RANGE_PRESETS, presetRange } from '@/lib/dates';
-import { TAX_LINES, categoryOf, taxLine, taxSummary } from '@/lib/tax';
+import { TAX_LINES, taxLine, taxSummary } from '@/lib/tax';
 
 const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
@@ -17,8 +16,7 @@ function Chevron({ open }) {
     );
 }
 
-function TransactionItem({ t, onRecategorize }) {
-    const category = categoryOf(t);
+function TransactionItem({ t, line, onSetTaxLine }) {
     const moneyIn = t.amount < 0;
     return (
         <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-xs">
@@ -41,22 +39,25 @@ function TransactionItem({ t, onRecategorize }) {
                 {moneyIn ? '+' : '−'}{money(Math.abs(t.amount))}
             </span>
             <select
-                value={category}
-                onChange={(e) => onRecategorize(t, e.target.value)}
+                value={line}
+                onChange={(e) => onSetTaxLine(t, e.target.value)}
+                title="Tax category for this transaction"
                 className="rounded-lg border bg-white px-2 py-1 text-xs"
             >
-                {!EXPENSE_CATEGORIES.includes(category) && <option value={category}>{category}</option>}
-                {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                {!TAX_LINES.includes(line) && <option value={line} disabled>{line}</option>}
+                {TAX_LINES.map((l) => <option key={l} value={l}>{l}</option>)}
             </select>
         </li>
     );
 }
 
-function CategoryGroup({ line, group, overrides, onMove, onRecategorize }) {
+function CategoryGroup({ line, group, overrides, onMove, onSetTaxLine }) {
     const [open, setOpen] = useState(false);
     const movable = group.category !== 'Other/Review' && group.category !== 'Uncategorized';
-    // Uber, DoorDash, ... payouts land in Gross receipts whatever their line is.
-    const isPayout = taxLine(group.category, 1, overrides) !== line;
+    // Here because of the category's own line, or because each transaction
+    // was put here (its own tax category, or a platform payout counted as income).
+    const categoryLine = taxLine(group.category, 1, overrides) === line;
+    const perTransaction = group.transactions.some((t) => t.tax_category);
 
     return (
         <div className="rounded-xl bg-gray-50 px-3 py-2">
@@ -70,7 +71,7 @@ function CategoryGroup({ line, group, overrides, onMove, onRecategorize }) {
                     <span className="text-xs text-gray-400">({group.count})</span>
                     <span className="ml-auto tabular-nums text-gray-700">{money(group.total)}</span>
                 </button>
-                {movable && !isPayout && (
+                {movable && categoryLine && (
                     <select
                         value={line}
                         onChange={(e) => onMove(group.category, e.target.value)}
@@ -80,14 +81,16 @@ function CategoryGroup({ line, group, overrides, onMove, onRecategorize }) {
                         {TAX_LINES.map((l) => <option key={l} value={l}>{l}</option>)}
                     </select>
                 )}
-                {movable && isPayout && (
-                    <span className="text-xs text-gray-400">payouts count as income</span>
+                {movable && !categoryLine && (
+                    <span className="text-xs text-gray-400">
+                        {perTransaction ? 'set per transaction' : 'payouts count as income'}
+                    </span>
                 )}
             </div>
             {open && (
                 <ul className="mt-1 divide-y divide-gray-200 pl-5">
                     {group.transactions.map((t) => (
-                        <TransactionItem key={t.id} t={t} onRecategorize={onRecategorize} />
+                        <TransactionItem key={t.id} t={t} line={line} onSetTaxLine={onSetTaxLine} />
                     ))}
                 </ul>
             )}
@@ -158,20 +161,20 @@ export default function TaxPage() {
         return () => { cancelled = true; };
     }, [key]);
 
-    const recategorize = async (t, category) => {
-        const setCategory = (value) => setResult((r) => ({
+    const setTaxLine = async (t, line) => {
+        const setLine = (value) => setResult((r) => ({
             ...r,
-            transactions: r.transactions.map((x) => x.id === t.id ? { ...x, custom_category: value } : x),
+            transactions: r.transactions.map((x) => x.id === t.id ? { ...x, tax_category: value } : x),
         }));
-        setCategory(category);
+        setLine(line);
         setSaveError('');
         const res = await fetch(`/api/bookkeeper/transactions/${t.id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ custom_category: category }),
+            body: JSON.stringify({ tax_category: line }),
         });
         if (!res.ok) {
-            setCategory(t.custom_category);
+            setLine(t.tax_category);
             setSaveError(`Could not change "${t.merchant_name}" — try again.`);
         }
     };
@@ -194,7 +197,7 @@ export default function TaxPage() {
 
     const ready = valid && !loading && !result?.error;
     const s = ready ? taxSummary(result.transactions, result.overrides) : null;
-    const edit = { overrides: result?.overrides || {}, onMove: moveCategory, onRecategorize: recategorize };
+    const edit = { overrides: result?.overrides || {}, onMove: moveCategory, onSetTaxLine: setTaxLine };
 
     return (
         <main className="min-h-screen bg-gray-50">
@@ -269,7 +272,7 @@ export default function TaxPage() {
                         {s.review && (
                             <Section title="Needs review — not in the totals" className="border-amber-300">
                                 <p className="px-4 pt-1 text-xs text-amber-700">
-                                    Give each a category and it moves to its tax line.
+                                    Pick a tax category for each and it moves into the totals.
                                 </p>
                                 <LineRow
                                     line={s.review}
@@ -294,8 +297,9 @@ export default function TaxPage() {
                         )}
 
                         <p className="text-xs text-gray-400">
-                            Each category’s dropdown moves all of its transactions to another tax line.
-                            Meals are shown in full; usually only half is deductible.
+                            A category’s dropdown moves all of its transactions to another tax line;
+                            a transaction’s dropdown moves just that one. Meals are shown in full;
+                            usually only half is deductible.
                         </p>
                     </>
                 )}
