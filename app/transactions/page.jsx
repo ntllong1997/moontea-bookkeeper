@@ -5,11 +5,20 @@ import { ArrowLeft, Download, Search, EyeOff, Eye } from 'lucide-react';
 import TransactionRow from '@/components/bookkeeper/TransactionRow';
 import MobileTransactionCard from '@/components/bookkeeper/MobileTransactionCard';
 import TransactionUploadModal from '@/components/bookkeeper/TransactionUploadModal';
+import ExportCsvModal from '@/components/bookkeeper/ExportCsvModal';
 import ModeToggle from '@/components/bookkeeper/ModeToggle';
 import { useMode } from '@/components/bookkeeper/ModeProvider';
 import { EXPENSE_CATEGORIES } from '@/lib/constants';
 
-function exportToCsv(transactions) {
+function transactionsUrl(start, end, { mode, category, matchStatus, merchant }) {
+    const params = new URLSearchParams({ start, end, mode });
+    if (category) params.set('category', category);
+    if (matchStatus) params.set('matchStatus', matchStatus);
+    if (merchant) params.set('merchant', merchant);
+    return `/api/bookkeeper/transactions?${params}`;
+}
+
+function exportToCsv(transactions, start, end) {
     const headers = [
         'Date',
         'Merchant',
@@ -37,7 +46,7 @@ function exportToCsv(transactions) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `transactions-${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = `transactions-${start}_to_${end}.csv`;
     a.click();
     URL.revokeObjectURL(url);
 }
@@ -46,6 +55,7 @@ export default function TransactionsPage() {
     const [transactions, setTransactions] = useState([]);
     const [loading, setLoading] = useState(true);
     const [uploadTarget, setUploadTarget] = useState(null);
+    const [exportOpen, setExportOpen] = useState(false);
     const [search, setSearch] = useState('');
     const [filterCategory, setFilterCategory] = useState('');
     const [filterMatch, setFilterMatch] = useState('');
@@ -67,11 +77,9 @@ export default function TransactionsPage() {
     const load = useCallback(async ({ silent } = {}) => {
         if (!silent) setLoading(true);
         try {
-            const params = new URLSearchParams({ start: startDate, end: endDate, mode });
-            if (filterCategory) params.set('category', filterCategory);
-            if (filterMatch) params.set('matchStatus', filterMatch);
-            if (search) params.set('merchant', search);
-            const res = await fetch(`/api/bookkeeper/transactions?${params}`);
+            const res = await fetch(transactionsUrl(startDate, endDate, {
+                mode, category: filterCategory, matchStatus: filterMatch, merchant: search,
+            }));
             const data = await res.json();
             setTransactions(Array.isArray(data) ? data : []);
         } finally {
@@ -155,6 +163,18 @@ export default function TransactionsPage() {
         });
     };
 
+    // The export range can differ from the range on screen, so it is fetched on its own.
+    const exportRange = async (start, end) => {
+        const res = await fetch(transactionsUrl(start, end, {
+            mode, category: filterCategory, matchStatus: filterMatch, merchant: search,
+        }));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Export failed (${res.status}).`);
+        const rows = data.filter((t) => !(personalHidden && t.is_personal));
+        if (rows.length === 0) throw new Error('No transactions in that range.');
+        exportToCsv(rows, start, end);
+    };
+
     const personalCount = transactions.filter((t) => t.is_personal).length;
     const visibleTransactions = transactions.filter(
         (t) => !(personalHidden && t.is_personal)
@@ -191,7 +211,7 @@ export default function TransactionsPage() {
                         </button>
                     )}
                     <button
-                        onClick={() => exportToCsv(visibleTransactions)}
+                        onClick={() => setExportOpen(true)}
                         className="flex items-center gap-1 rounded-xl border px-3 py-2 text-sm text-gray-600 hover:bg-gray-100"
                     >
                         <Download size={14} />
@@ -307,6 +327,15 @@ export default function TransactionsPage() {
                     transaction={uploadTarget}
                     onClose={() => setUploadTarget(null)}
                     onUploaded={() => { setUploadTarget(null); load(); }}
+                />
+            )}
+
+            {exportOpen && (
+                <ExportCsvModal
+                    initialStart={startDate}
+                    initialEnd={endDate}
+                    onExport={exportRange}
+                    onClose={() => setExportOpen(false)}
                 />
             )}
         </main>
