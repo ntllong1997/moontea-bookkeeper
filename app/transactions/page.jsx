@@ -9,7 +9,7 @@ import ExportCsvModal from '@/components/bookkeeper/ExportCsvModal';
 import ModeToggle from '@/components/bookkeeper/ModeToggle';
 import { useMode } from '@/components/bookkeeper/ModeProvider';
 import { EXPENSE_CATEGORIES } from '@/lib/constants';
-import { taxLine } from '@/lib/tax';
+import { transactionTaxLine } from '@/lib/tax';
 
 function transactionsUrl(start, end, { mode, category, matchStatus, merchant }) {
     const params = new URLSearchParams({ start, end, mode });
@@ -37,7 +37,7 @@ function exportToCsv(transactions, start, end, taxOverrides) {
         // Plaid stores the opposite sign.
         (-t.amount).toFixed(2),
         t.custom_category || t.category?.[0] || '',
-        taxLine(t.custom_category || t.category?.[0], t.amount, taxOverrides),
+        transactionTaxLine(t, taxOverrides),
         t.is_recurring ? 'Yes' : 'No',
         t.matched_receipt_id ? 'Matched' : 'Unmatched',
         t.matched_receipt_id || '',

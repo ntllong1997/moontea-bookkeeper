@@ -136,3 +136,7 @@ CREATE TABLE tax_line_overrides (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE tax_line_overrides ENABLE ROW LEVEL SECURITY;
+
+-- 14. Tax category picked for one transaction on the Tax Summary page; null
+--     means it follows its category (and tax_line_overrides).
+ALTER TABLE bank_transactions ADD COLUMN tax_category text;
