@@ -127,3 +127,12 @@ SELECT plaid_item_id,
        max(date) AS newest_date
 FROM bank_transactions
 GROUP BY plaid_item_id, account_id;
+
+-- 13. Tax Summary page: a category moved to a different tax line than the
+--     default in lib/tax.js. Server-only, like the tables above.
+CREATE TABLE tax_line_overrides (
+  category   text PRIMARY KEY,
+  tax_line   text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE tax_line_overrides ENABLE ROW LEVEL SECURITY;

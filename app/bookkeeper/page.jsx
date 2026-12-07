@@ -191,6 +191,13 @@ export default function BookkeeperPage() {
                         <span>→</span>
                     </Link>
                     <Link
+                        href="/tax"
+                        className="flex items-center justify-between rounded-2xl border border-gray-200 bg-white px-6 py-5 text-gray-800 shadow-sm hover:bg-gray-50"
+                    >
+                        <span className="font-semibold">Tax Summary</span>
+                        <span>→</span>
+                    </Link>
+                    <Link
                         href="/receipts"
                         className="flex items-center justify-between rounded-2xl border border-gray-200 bg-white px-6 py-5 text-gray-800 shadow-sm hover:bg-gray-50"
                     >

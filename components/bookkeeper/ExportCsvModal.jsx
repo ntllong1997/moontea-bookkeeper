@@ -1,16 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { X, Download, Loader } from 'lucide-react';
-import { presetRange } from '@/lib/dates';
-
-const PRESETS = [
-    ['this-month', 'This month'],
-    ['last-month', 'Last month'],
-    ['this-quarter', 'This quarter'],
-    ['last-quarter', 'Last quarter'],
-    ['this-year', 'This year'],
-    ['last-year', 'Last year'],
-];
+import { RANGE_PRESETS, presetRange } from '@/lib/dates';
 
 export default function ExportCsvModal({ initialStart, initialEnd, onExport, onClose }) {
     const [start, setStart] = useState(initialStart);
@@ -60,7 +51,7 @@ export default function ExportCsvModal({ initialStart, initialEnd, onExport, onC
                 </div>
 
                 <div className="mb-4 grid grid-cols-3 gap-2">
-                    {PRESETS.map(([preset, label]) => (
+                    {RANGE_PRESETS.map(([preset, label]) => (
                         <button
                             key={preset}
                             onClick={() => pick(preset)}

@@ -6,7 +6,6 @@ import TransactionRow from '@/components/bookkeeper/TransactionRow';
 import MobileTransactionCard from '@/components/bookkeeper/MobileTransactionCard';
 import TransactionUploadModal from '@/components/bookkeeper/TransactionUploadModal';
 import ExportCsvModal from '@/components/bookkeeper/ExportCsvModal';
-import TaxSummary from '@/components/bookkeeper/TaxSummary';
 import ModeToggle from '@/components/bookkeeper/ModeToggle';
 import { useMode } from '@/components/bookkeeper/ModeProvider';
 import { EXPENSE_CATEGORIES } from '@/lib/constants';
@@ -20,7 +19,7 @@ function transactionsUrl(start, end, { mode, category, matchStatus, merchant }) 
     return `/api/bookkeeper/transactions?${params}`;
 }
 
-function exportToCsv(transactions, start, end) {
+function exportToCsv(transactions, start, end, taxOverrides) {
     const headers = [
         'Date',
         'Merchant',
@@ -38,7 +37,7 @@ function exportToCsv(transactions, start, end) {
         // Plaid stores the opposite sign.
         (-t.amount).toFixed(2),
         t.custom_category || t.category?.[0] || '',
-        taxLine(t.custom_category || t.category?.[0], t.amount),
+        taxLine(t.custom_category || t.category?.[0], t.amount, taxOverrides),
         t.is_recurring ? 'Yes' : 'No',
         t.matched_receipt_id ? 'Matched' : 'Unmatched',
         t.matched_receipt_id || '',
@@ -169,14 +168,18 @@ export default function TransactionsPage() {
 
     // The export range can differ from the range on screen, so it is fetched on its own.
     const exportRange = async (start, end) => {
-        const res = await fetch(transactionsUrl(start, end, {
-            mode, category: filterCategory, matchStatus: filterMatch, merchant: search,
-        }));
-        const data = await res.json();
+        const [res, lineRes] = await Promise.all([
+            fetch(transactionsUrl(start, end, {
+                mode, category: filterCategory, matchStatus: filterMatch, merchant: search,
+            })),
+            fetch('/api/bookkeeper/tax-lines'),
+        ]);
+        const [data, taxOverrides] = await Promise.all([res.json(), lineRes.json()]);
         if (!res.ok) throw new Error(data.error || `Export failed (${res.status}).`);
+        if (!lineRes.ok) throw new Error(taxOverrides.error || `Export failed (${lineRes.status}).`);
         const rows = data.filter((t) => !(personalHidden && t.is_personal));
         if (rows.length === 0) throw new Error('No transactions in that range.');
-        exportToCsv(rows, start, end);
+        exportToCsv(rows, start, end, taxOverrides);
     };
 
     const personalCount = transactions.filter((t) => t.is_personal).length;
@@ -266,10 +269,6 @@ export default function TransactionsPage() {
                         <option value="unmatched">Unmatched</option>
                     </select>
                 </div>
-
-                {!loading && visibleTransactions.length > 0 && (
-                    <TaxSummary transactions={visibleTransactions} />
-                )}
 
                 {/* Mobile card list — shown only below sm breakpoint */}
                 <div className="sm:hidden rounded-2xl border bg-white shadow-sm divide-y divide-gray-100">
