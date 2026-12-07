@@ -6,9 +6,11 @@ import TransactionRow from '@/components/bookkeeper/TransactionRow';
 import MobileTransactionCard from '@/components/bookkeeper/MobileTransactionCard';
 import TransactionUploadModal from '@/components/bookkeeper/TransactionUploadModal';
 import ExportCsvModal from '@/components/bookkeeper/ExportCsvModal';
+import TaxSummary from '@/components/bookkeeper/TaxSummary';
 import ModeToggle from '@/components/bookkeeper/ModeToggle';
 import { useMode } from '@/components/bookkeeper/ModeProvider';
 import { EXPENSE_CATEGORIES } from '@/lib/constants';
+import { taxLine } from '@/lib/tax';
 
 function transactionsUrl(start, end, { mode, category, matchStatus, merchant }) {
     const params = new URLSearchParams({ start, end, mode });
@@ -24,6 +26,7 @@ function exportToCsv(transactions, start, end) {
         'Merchant',
         'Amount',
         'Category',
+        'Tax Category',
         'Recurring',
         'Match Status',
         'Receipt ID',
@@ -35,6 +38,7 @@ function exportToCsv(transactions, start, end) {
         // Plaid stores the opposite sign.
         (-t.amount).toFixed(2),
         t.custom_category || t.category?.[0] || '',
+        taxLine(t.custom_category || t.category?.[0], t.amount),
         t.is_recurring ? 'Yes' : 'No',
         t.matched_receipt_id ? 'Matched' : 'Unmatched',
         t.matched_receipt_id || '',
@@ -262,6 +266,10 @@ export default function TransactionsPage() {
                         <option value="unmatched">Unmatched</option>
                     </select>
                 </div>
+
+                {!loading && visibleTransactions.length > 0 && (
+                    <TaxSummary transactions={visibleTransactions} />
+                )}
 
                 {/* Mobile card list — shown only below sm breakpoint */}
                 <div className="sm:hidden rounded-2xl border bg-white shadow-sm divide-y divide-gray-100">
